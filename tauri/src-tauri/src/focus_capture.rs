@@ -29,11 +29,31 @@
 //! Windows, `bundle_id` holds the lowercased exe basename (`"voicebox.exe"`)
 //! since there's no equivalent of macOS' reverse-DNS bundle identifier.
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct FocusSnapshot {
     pub pid: i32,
     pub bundle_id: Option<String>,
     pub role: Option<String>,
+
+    // --- Context awareness (Phase A) ---------------------------------------
+    // Every field below is optional and absence is the NORMAL case: many apps
+    // expose nothing useful through the accessibility API, and Electron and
+    // Chromium hosts often have no selection range at all. Dictation must
+    // behave exactly as it did before when all of these are None — context is
+    // an enhancement, never a dependency. `serde(default)` so a payload from an
+    // older client still deserializes.
+    /// Human-readable app name, e.g. "Slack".
+    #[serde(default)]
+    pub app_name: Option<String>,
+    /// Text immediately before the caret, newest-first-trimmed to a cap.
+    #[serde(default)]
+    pub text_before: Option<String>,
+    /// Text immediately after the caret.
+    #[serde(default)]
+    pub text_after: Option<String>,
+    /// The current selection, when there is one.
+    #[serde(default)]
+    pub selected_text: Option<String>,
 }
 
 #[cfg(target_os = "macos")]
@@ -70,6 +90,24 @@ mod ffi {
             value: *mut CFTypeRef,
         ) -> AXError;
         pub fn AXUIElementGetPid(element: AXUIElementRef, pid: *mut Pid) -> AXError;
+        /// Unwraps an `AXValue`. `AXSelectedTextRange` arrives wrapped in one
+        /// rather than as a plain CFType, so it cannot be read like a string.
+        pub fn AXValueGetValue(
+            value: AXUIElementRef,
+            the_type: u32,
+            value_ptr: *mut std::ffi::c_void,
+        ) -> bool;
+    }
+
+    /// `kAXValueCFRangeType` from AXValue.h. The AXValueType enum is
+    /// Illegal=0, CGPoint=1, CGSize=2, CGRect=3, CFRange=4, AXError=5.
+    pub const AX_VALUE_CF_RANGE_TYPE: u32 = 4;
+
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy, Default)]
+    pub struct CFRange {
+        pub location: isize,
+        pub length: isize,
     }
     // AX attribute keys are exposed as C macros that expand to CFSTR(...)
     // literals, not as linkable symbols — build the CFStrings at runtime
@@ -169,6 +207,142 @@ unsafe fn bundle_id_for_pid(pid: i32) -> Option<String> {
     ns_string_to_rust(bundle)
 }
 
+/// Caps on the context text.
+///
+/// Applied here as well as server-side: an unbounded `AXValue` on a large
+/// document would be a multi-megabyte string crossing the IPC boundary on every
+/// chord.
+#[cfg(target_os = "macos")]
+pub const MAX_TEXT_BEFORE: usize = 1200;
+#[cfg(target_os = "macos")]
+pub const MAX_TEXT_AFTER: usize = 400;
+#[cfg(target_os = "macos")]
+pub const MAX_SELECTED_TEXT: usize = 1200;
+
+/// Reads a string-valued AX attribute. Any failure is `None` — every context
+/// field is optional.
+#[cfg(target_os = "macos")]
+unsafe fn copy_string_attribute(element: ffi::AXUIElementRef, name: &str) -> Option<String> {
+    use ffi::*;
+    let attr = cf_string_const(name)?;
+    let _attr_guard = scopeguard::guard(attr, |s| CFRelease(s as *const std::ffi::c_void));
+
+    let mut value: *const std::ffi::c_void = std::ptr::null();
+    let err = AXUIElementCopyAttributeValue(element, attr, &mut value as *mut _);
+    if err != AX_ERROR_SUCCESS || value.is_null() {
+        return None;
+    }
+    let _value_guard = scopeguard::guard(value, |v| CFRelease(v));
+    cfstring_to_rust(value as CFStringRef)
+}
+
+/// Reads `AXSelectedTextRange`, unwrapping the `AXValue` it arrives in.
+#[cfg(target_os = "macos")]
+unsafe fn copy_selected_range(element: ffi::AXUIElementRef) -> Option<(usize, usize)> {
+    use ffi::*;
+    let attr = cf_string_const("AXSelectedTextRange")?;
+    let _attr_guard = scopeguard::guard(attr, |s| CFRelease(s as *const std::ffi::c_void));
+
+    let mut value: *const std::ffi::c_void = std::ptr::null();
+    let err = AXUIElementCopyAttributeValue(element, attr, &mut value as *mut _);
+    if err != AX_ERROR_SUCCESS || value.is_null() {
+        return None;
+    }
+    let _value_guard = scopeguard::guard(value, |v| CFRelease(v));
+
+    let mut range = CFRange::default();
+    let ok = AXValueGetValue(
+        value,
+        AX_VALUE_CF_RANGE_TYPE,
+        &mut range as *mut CFRange as *mut std::ffi::c_void,
+    );
+    if !ok || range.location < 0 || range.length < 0 {
+        return None;
+    }
+    Some((range.location as usize, range.length as usize))
+}
+
+/// True when the focused element is a password field.
+///
+/// Checked explicitly rather than trusting apps to withhold the value: a
+/// password must never reach a transcript, a prompt, or a log.
+#[cfg(target_os = "macos")]
+unsafe fn is_secure_field(element: ffi::AXUIElementRef) -> bool {
+    matches!(
+        copy_string_attribute(element, "AXSubrole").as_deref(),
+        Some("AXSecureTextField")
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn clip_tail(text: &str, limit: usize) -> String {
+    let count = text.chars().count();
+    if count <= limit {
+        return text.to_string();
+    }
+    text.chars().skip(count - limit).collect()
+}
+
+#[cfg(target_os = "macos")]
+fn clip_head(text: &str, limit: usize) -> String {
+    text.chars().take(limit).collect()
+}
+
+/// The focused field's text, split around the caret.
+///
+/// AX string offsets are UTF-16 code units, so the split is done on a UTF-16
+/// view and converted back — slicing UTF-8 bytes at a UTF-16 index would
+/// corrupt any text containing non-ASCII.
+#[cfg(target_os = "macos")]
+unsafe fn read_focus_text(element: ffi::AXUIElementRef) -> (Option<String>, Option<String>, Option<String>) {
+    if is_secure_field(element) {
+        return (None, None, None);
+    }
+
+    let selected = copy_string_attribute(element, "AXSelectedText")
+        .filter(|s| !s.is_empty())
+        .map(|s| clip_head(&s, MAX_SELECTED_TEXT));
+
+    let value = match copy_string_attribute(element, "AXValue") {
+        Some(v) if !v.is_empty() => v,
+        _ => return (None, None, selected),
+    };
+
+    let (location, length) = match copy_selected_range(element) {
+        Some(range) => range,
+        // No caret information: the whole field is still useful as "before".
+        None => return (Some(clip_tail(&value, MAX_TEXT_BEFORE)), None, selected),
+    };
+
+    let units: Vec<u16> = value.encode_utf16().collect();
+    let start = location.min(units.len());
+    let end = start.saturating_add(length).min(units.len());
+
+    let before = String::from_utf16_lossy(&units[..start]);
+    let after = String::from_utf16_lossy(&units[end..]);
+
+    (
+        if before.is_empty() { None } else { Some(clip_tail(&before, MAX_TEXT_BEFORE)) },
+        if after.is_empty() { None } else { Some(clip_head(&after, MAX_TEXT_AFTER)) },
+        selected,
+    )
+}
+
+/// The app's human-readable name, for "you are dictating into Slack".
+#[cfg(target_os = "macos")]
+unsafe fn app_name_for_pid(pid: i32) -> Option<String> {
+    let _pool = AutoreleasePool::new();
+    let app: Id = msg_send![
+        class!(NSRunningApplication),
+        runningApplicationWithProcessIdentifier: pid
+    ];
+    if app.is_null() {
+        return None;
+    }
+    let name: Id = msg_send![app, localizedName];
+    ns_string_to_rust(name)
+}
+
 /// Read the system-wide focused UI element's PID, bundle id, and AX role.
 ///
 /// Returns an error when no element is focused (e.g. Dock has focus) or
@@ -238,11 +412,17 @@ pub fn capture_focus() -> Result<FocusSnapshot, String> {
         };
 
         let bundle_id = bundle_id_for_pid(pid);
+        let app_name = app_name_for_pid(pid);
+        let (text_before, text_after, selected_text) = read_focus_text(focused_elem);
 
         Ok(FocusSnapshot {
             pid,
             bundle_id,
             role,
+            app_name,
+            text_before,
+            text_after,
+            selected_text,
         })
     }
 }
@@ -510,6 +690,9 @@ pub fn capture_focus() -> Result<FocusSnapshot, String> {
             pid: pid as i32,
             bundle_id,
             role,
+            // Context reading is macOS-only for now; UI Automation is the
+            // Windows equivalent and is not wired up yet.
+            ..Default::default()
         })
     }
 }
@@ -532,4 +715,78 @@ pub fn capture_focus() -> Result<FocusSnapshot, String> {
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn activate_pid(_pid: i32) -> Result<(), String> {
     Err("app activation is not yet implemented on this platform".into())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod context_tests {
+    use super::*;
+
+    // The caret split and the caps are the parts of context reading testable
+    // without a live accessibility session, and they are where the subtle bugs
+    // live: AX offsets are UTF-16 code units, so anything that slices UTF-8
+    // bytes at those indices corrupts non-ASCII text.
+
+    #[test]
+    fn clip_head_keeps_the_front() {
+        assert_eq!(clip_head("hello", 3), "hel");
+        assert_eq!(clip_head("hi", 10), "hi");
+        assert_eq!(clip_head("", 5), "");
+    }
+
+    #[test]
+    fn clip_tail_keeps_the_end_nearest_the_caret() {
+        assert_eq!(clip_tail("hello", 3), "llo");
+        assert_eq!(clip_tail("hi", 10), "hi");
+        assert_eq!(clip_tail("", 5), "");
+    }
+
+    #[test]
+    fn clipping_never_splits_a_character() {
+        assert_eq!(clip_tail("héllo wörld", 5), "wörld");
+        assert_eq!(clip_head("héllo", 2), "hé");
+        assert_eq!(clip_head("😀😀😀", 2), "😀😀");
+        assert_eq!(clip_tail("😀😀😀", 1), "😀");
+    }
+
+    #[test]
+    fn utf16_offsets_split_where_the_accessibility_api_means() {
+        // "a😀b" is 3 chars and 6 UTF-8 bytes, but 4 UTF-16 units: the emoji is
+        // a surrogate pair. A caret at offset 3 sits just after the emoji.
+        let value = "a😀b";
+        let units: Vec<u16> = value.encode_utf16().collect();
+        assert_eq!(units.len(), 4);
+        assert_eq!(value.len(), 6, "byte length differs from UTF-16 length");
+        assert_eq!(String::from_utf16_lossy(&units[..3]), "a😀");
+        assert_eq!(String::from_utf16_lossy(&units[3..]), "b");
+    }
+
+    #[test]
+    fn a_caret_past_the_end_is_clamped() {
+        // Defensive: AX can report a stale range after the field changed.
+        let units: Vec<u16> = "short".encode_utf16().collect();
+        let start = 999usize.min(units.len());
+        let end = start.saturating_add(50).min(units.len());
+        assert_eq!(start, units.len());
+        assert_eq!(String::from_utf16_lossy(&units[..start]), "short");
+        assert_eq!(String::from_utf16_lossy(&units[end..]), "");
+    }
+
+    #[test]
+    fn caps_are_ordered_sensibly() {
+        // More room before the caret than after: what precedes the cursor is
+        // what the speaker is continuing from.
+        assert!(MAX_TEXT_BEFORE > MAX_TEXT_AFTER);
+        assert!(MAX_SELECTED_TEXT > 0);
+    }
+
+    #[test]
+    fn a_snapshot_defaults_to_no_context() {
+        // The no-context path must be representable: it is the normal case for
+        // apps that expose nothing useful.
+        let snapshot = FocusSnapshot::default();
+        assert!(snapshot.app_name.is_none());
+        assert!(snapshot.text_before.is_none());
+        assert!(snapshot.text_after.is_none());
+        assert!(snapshot.selected_text.is_none());
+    }
 }

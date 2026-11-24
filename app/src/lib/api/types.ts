@@ -157,6 +157,8 @@ export interface RefinementFlags {
   smart_cleanup: boolean;
   self_correction: boolean;
   preserve_technical: boolean;
+  /** Use the focused app's surrounding text to improve the refinement. */
+  use_context: boolean;
 }
 
 export interface CaptureResponse {
@@ -208,6 +210,7 @@ export interface CaptureSettings {
   smart_cleanup: boolean;
   self_correction: boolean;
   preserve_technical: boolean;
+  use_context: boolean;
   allow_auto_paste: boolean;
   default_playback_voice_id: string | null;
   /** Whether the global keyboard hotkey is armed. Off by default — turning

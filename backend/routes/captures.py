@@ -11,6 +11,7 @@ from ..backends import get_llm_model_configs, get_stt_model_configs
 from ..backends.base import is_model_cached
 from ..database import Capture as DBCapture, get_db
 from ..services import captures as captures_service
+from ..services.dictation_context import DictationContext
 from ..services import settings as settings_service
 from ..services.refinement import RefinementFlags
 
@@ -27,6 +28,10 @@ async def create_capture_endpoint(
     source: str = Form("file"),
     language: str | None = Form(None),
     stt_model: str | None = Form(None),
+    # JSON-encoded DictationContext. Optional, and anything malformed is
+    # treated as absent — a dictation must never fail because its context
+    # did not parse.
+    context: str | None = Form(None),
     db: Session = Depends(get_db),
 ):
     """Upload audio, run STT, persist the capture."""
@@ -45,8 +50,11 @@ async def create_capture_endpoint(
     else:
         resolved_language = None if language == "auto" else language
 
+    dictation_context = DictationContext.from_json(context)
+
     try:
         capture = await captures_service.create_capture(
+            context=dictation_context,
             audio_bytes=audio_bytes,
             filename=file.filename or "capture.wav",
             source=source,
@@ -128,12 +136,14 @@ async def refine_capture_endpoint(
             smart_cleanup=request.flags.smart_cleanup,
             self_correction=request.flags.self_correction,
             preserve_technical=request.flags.preserve_technical,
+            use_context=request.flags.use_context,
         )
     else:
         flags = RefinementFlags(
             smart_cleanup=saved.smart_cleanup,
             self_correction=saved.self_correction,
             preserve_technical=saved.preserve_technical,
+            use_context=saved.use_context,
         )
 
     resolved_model = request.model_size or saved.llm_model

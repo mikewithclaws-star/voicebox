@@ -411,6 +411,7 @@ class MLXSTTBackend:
         audio_path: str,
         language: Optional[str] = None,
         model_size: Optional[str] = None,
+        initial_prompt: Optional[str] = None,
     ) -> str:
         """
         Transcribe audio to text.
@@ -419,6 +420,7 @@ class MLXSTTBackend:
             audio_path: Path to audio file
             language: Optional language hint
             model_size: Optional model size override
+            initial_prompt: Optional vocabulary hint to bias decoding
 
         Returns:
             Transcribed text
@@ -434,6 +436,11 @@ class MLXSTTBackend:
                 decode_options = {}
                 if language:
                     decode_options["language"] = language
+                if initial_prompt:
+                    # Biases decoding toward the vocabulary the speaker is
+                    # looking at — proper nouns and identifiers read from the
+                    # focused app.
+                    decode_options["initial_prompt"] = initial_prompt
 
                 # Inference runs with the process's default HF_HUB_OFFLINE
                 # state — see the comment in MLXTTSBackend.generate for the

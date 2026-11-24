@@ -159,6 +159,7 @@ class STTBackend(Protocol):
         audio_path: str,
         language: Optional[str] = None,
         model_size: Optional[str] = None,
+        initial_prompt: Optional[str] = None,
     ) -> str:
         """
         Transcribe audio to text.

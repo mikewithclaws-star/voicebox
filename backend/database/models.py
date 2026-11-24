@@ -202,6 +202,9 @@ class CaptureSettings(Base):
     smart_cleanup = Column(Boolean, nullable=False, default=True)
     self_correction = Column(Boolean, nullable=False, default=True)
     preserve_technical = Column(Boolean, nullable=False, default=True)
+    # Context awareness defaults on; server_default so existing rows in an
+    # already-created table read as enabled rather than NULL.
+    use_context = Column(Boolean, nullable=False, default=True, server_default="1")
     allow_auto_paste = Column(Boolean, nullable=False, default=True)
     default_playback_voice_id = Column(String, nullable=True)
     # Default OFF — opting in is what triggers the macOS Input Monitoring TCC

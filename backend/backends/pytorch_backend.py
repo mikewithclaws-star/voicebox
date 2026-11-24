@@ -324,6 +324,7 @@ class PyTorchSTTBackend:
         audio_path: str,
         language: Optional[str] = None,
         model_size: Optional[str] = None,
+        initial_prompt: Optional[str] = None,
     ) -> str:
         """
         Transcribe audio to text.
@@ -381,6 +382,17 @@ class PyTorchSTTBackend:
             # disables the timestamp tokens that return_timestamps=True (and
             # therefore long-form decoding) depend on.
             generate_kwargs = {}
+            if initial_prompt:
+                # transformers' Whisper takes the prompt as token ids rather
+                # than a string. Guarded: not every processor/model version
+                # exposes `get_prompt_ids`, and a vocabulary hint is never
+                # worth failing a transcription over.
+                try:
+                    generate_kwargs["prompt_ids"] = self.processor.get_prompt_ids(
+                        initial_prompt, return_tensors="pt"
+                    ).to(self.device)
+                except (AttributeError, TypeError, ValueError) as exc:
+                    logger.warning("Ignoring initial_prompt: %s", exc)
             if language:
                 generate_kwargs["language"] = language
                 generate_kwargs["task"] = "transcribe"

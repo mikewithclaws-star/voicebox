@@ -135,6 +135,7 @@ export function CapturesPage() {
   const smartCleanup = settings?.smart_cleanup ?? true;
   const selfCorrection = settings?.self_correction ?? true;
   const preserveTechnical = settings?.preserve_technical ?? true;
+  const useContext = settings?.use_context ?? true;
   const allowAutoPaste = settings?.allow_auto_paste ?? true;
   const defaultVoiceId = settings?.default_playback_voice_id ?? null;
   const hotkeyEnabled = settings?.hotkey_enabled ?? false;
@@ -449,6 +450,20 @@ export function CapturesPage() {
               id="preserveTechnical"
               checked={preserveTechnical}
               onCheckedChange={(v) => update({ preserve_technical: v })}
+              disabled={!autoRefine}
+            />
+          }
+        />
+
+        <SettingRow
+          title={t('settings.captures.refinement.useContext.title')}
+          description={t('settings.captures.refinement.useContext.description')}
+          htmlFor="useContext"
+          action={
+            <Toggle
+              id="useContext"
+              checked={useContext}
+              onCheckedChange={(v) => update({ use_context: v })}
               disabled={!autoRefine}
             />
           }

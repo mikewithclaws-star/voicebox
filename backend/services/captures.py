@@ -22,6 +22,7 @@ from ..backends import load_stt_model
 from ..database import Capture as DBCapture
 from ..models import CaptureResponse, RefinementFlagsModel
 from ..utils.audio import load_audio
+from .dictation_context import DictationContext
 from .refinement import RefinementFlags, refine_transcript
 from .transcribe import get_whisper_model
 
@@ -66,6 +67,7 @@ async def create_capture(
     language: Optional[str],
     stt_model: Optional[str],
     db: Session,
+    context: DictationContext | None = None,
 ) -> CaptureResponse:
     """Persist raw audio, run STT, store the row."""
     if source not in VALID_SOURCES:
@@ -121,7 +123,12 @@ async def create_capture(
         whisper = get_whisper_model()
         resolved_stt = stt_model or whisper.model_size
         await load_stt_model(whisper, resolved_stt)
-        transcript = await whisper.transcribe(str(audio_path), language, resolved_stt)
+        transcript = await whisper.transcribe(
+            str(audio_path),
+            language,
+            resolved_stt,
+            initial_prompt=context.whisper_prompt() if context else None,
+        )
 
         row = DBCapture(
             id=capture_id,
@@ -188,6 +195,7 @@ async def refine_capture(
     flags: RefinementFlags,
     model_size: Optional[str],
     db: Session,
+    context: DictationContext | None = None,
 ) -> Optional[CaptureResponse]:
     row = db.query(DBCapture).filter(DBCapture.id == capture_id).first()
     if not row:
@@ -197,6 +205,7 @@ async def refine_capture(
         row.transcript_raw or "",
         flags,
         model_size=model_size,
+        context=context,
     )
 
     row.transcript_refined = refined
@@ -212,6 +221,7 @@ async def retranscribe_capture(
     stt_model: Optional[str],
     language: Optional[str],
     db: Session,
+    context: DictationContext | None = None,
 ) -> Optional[CaptureResponse]:
     row = db.query(DBCapture).filter(DBCapture.id == capture_id).first()
     if not row:
@@ -224,7 +234,12 @@ async def retranscribe_capture(
     whisper = get_whisper_model()
     resolved_stt = stt_model or whisper.model_size
     await load_stt_model(whisper, resolved_stt)
-    transcript = await whisper.transcribe(str(resolved), language, resolved_stt)
+    transcript = await whisper.transcribe(
+        str(resolved),
+        language,
+        resolved_stt,
+        initial_prompt=context.whisper_prompt() if context else None,
+    )
 
     row.transcript_raw = transcript
     row.stt_model = resolved_stt
