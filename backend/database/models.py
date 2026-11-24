@@ -205,6 +205,9 @@ class CaptureSettings(Base):
     # Context awareness defaults on; server_default so existing rows in an
     # already-created table read as enabled rather than NULL.
     use_context = Column(Boolean, nullable=False, default=True, server_default="1")
+    # Standing vocabulary. JSON like the chord lists above; empty by
+    # default so an upgrade changes nothing until the user adds a term.
+    vocabulary = Column(JSON, nullable=False, default=list)
     allow_auto_paste = Column(Boolean, nullable=False, default=True)
     default_playback_voice_id = Column(String, nullable=True)
     # Default OFF — opting in is what triggers the macOS Input Monitoring TCC

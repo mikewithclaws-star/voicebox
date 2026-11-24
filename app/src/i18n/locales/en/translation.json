@@ -986,6 +986,11 @@
         "useContext": {
           "title": "Use surrounding text",
           "description": "Read the focused app's name and the text around your cursor to get names, casing and formatting right. Everything stays on this Mac and is never uploaded."
+        },
+        "vocabulary": {
+          "title": "Personal vocabulary",
+          "description": "Names and terms you use that keep coming out wrong — one per line. They bias transcription and fix casing afterwards. Stays on this Mac.",
+          "placeholder": "HireCockpit\nQwen3-TTS\nO'Brien"
         }
       },
       "playback": {

@@ -257,6 +257,9 @@ class CaptureSettingsResponse(BaseModel):
     self_correction: bool = True
     preserve_technical: bool = True
     use_context: bool = True
+    # Standing list of names and jargon the speaker uses, biasing both STT and
+    # the refiner. Normalised server-side; see services/vocabulary.py.
+    vocabulary: List[str] = Field(default_factory=list)
     allow_auto_paste: bool = True
     default_playback_voice_id: Optional[str] = None
     hotkey_enabled: bool = False
@@ -282,6 +285,7 @@ class CaptureSettingsUpdate(BaseModel):
     self_correction: Optional[bool] = None
     preserve_technical: Optional[bool] = None
     use_context: Optional[bool] = None
+    vocabulary: Optional[List[str]] = None
     allow_auto_paste: Optional[bool] = None
     default_playback_voice_id: Optional[str] = None
     hotkey_enabled: Optional[bool] = None

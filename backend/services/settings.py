@@ -11,6 +11,8 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from . import vocabulary as vocabulary_service
+
 from ..database import CaptureSettings as DBCaptureSettings
 from ..database import GenerationSettings as DBGenerationSettings
 from ..utils.capture_chords import (
@@ -71,6 +73,11 @@ def get_capture_settings(db: Session) -> DBCaptureSettings:
 
 def update_capture_settings(db: Session, patch: dict[str, Any]) -> DBCaptureSettings:
     row = _get_or_create_capture_row(db)
+    # Normalise the vocabulary before it is stored, not when it is read: the
+    # list is user-typed, and junk that reaches the column would then be fed to
+    # Whisper and the LLM on every single dictation.
+    if "vocabulary" in patch:
+        patch = {**patch, "vocabulary": vocabulary_service.normalize(patch["vocabulary"])}
     _apply_patch(row, patch)
     db.commit()
     db.refresh(row)

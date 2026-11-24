@@ -211,6 +211,8 @@ export interface CaptureSettings {
   self_correction: boolean;
   preserve_technical: boolean;
   use_context: boolean;
+  /** Standing list of names and jargon that bias STT and refinement. */
+  vocabulary: string[];
   allow_auto_paste: boolean;
   default_playback_voice_id: string | null;
   /** Whether the global keyboard hotkey is armed. Off by default — turning

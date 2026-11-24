@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from ..backends import load_llm_model
 
 from .dictation_context import DictationContext
+from . import vocabulary as vocabulary_service
 
 from . import llm as llm_service
 
@@ -226,6 +227,7 @@ def build_context_section(context: DictationContext | None) -> str | None:
 def build_refinement_prompt(
     flags: RefinementFlags,
     context: DictationContext | None = None,
+    vocabulary: list[str] | None = None,
 ) -> str:
     """Assemble the system prompt for a given flag combination.
 
@@ -246,8 +248,14 @@ def build_refinement_prompt(
         # caller still gets a deterministic pass-through prompt.
         sections.append("No transformations are enabled. Return the transcript unchanged.")
 
-    # Context goes LAST, so the transcript-handling rules are established before
-    # any untrusted text appears.
+    # The standing vocabulary is trusted — the user typed it — so it sits with
+    # the instructions, before any untrusted text.
+    vocabulary_section = vocabulary_service.refinement_section(vocabulary)
+    if vocabulary_section:
+        sections.append(vocabulary_section)
+
+    # Context goes LAST, so every rule above is established before any untrusted
+    # text appears.
     if flags.use_context:
         section = build_context_section(context)
         if section:
@@ -324,6 +332,7 @@ async def refine_transcript(
     flags: RefinementFlags,
     model_size: str | None = None,
     context: DictationContext | None = None,
+    vocabulary: list[str] | None = None,
 ) -> tuple[str, str]:
     """Run the transcript through the LLM with the built system prompt.
 
@@ -338,7 +347,7 @@ async def refine_transcript(
     # to reason about obvious STT garbage (see ``collapse_repetitive_artifacts``).
     cleaned_input = collapse_repetitive_artifacts(transcript)
 
-    system_prompt = build_refinement_prompt(flags, context)
+    system_prompt = build_refinement_prompt(flags, context, vocabulary)
     await load_llm_model(backend, resolved_size)
     text = await backend.generate(
         prompt=cleaned_input,

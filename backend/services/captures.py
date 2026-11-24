@@ -23,6 +23,7 @@ from ..database import Capture as DBCapture
 from ..models import CaptureResponse, RefinementFlagsModel
 from ..utils.audio import load_audio
 from .dictation_context import DictationContext
+from . import vocabulary as vocabulary_service
 from .refinement import RefinementFlags, refine_transcript
 from .transcribe import get_whisper_model
 
@@ -68,6 +69,7 @@ async def create_capture(
     stt_model: Optional[str],
     db: Session,
     context: DictationContext | None = None,
+    vocabulary: list[str] | None = None,
 ) -> CaptureResponse:
     """Persist raw audio, run STT, store the row."""
     if source not in VALID_SOURCES:
@@ -127,7 +129,11 @@ async def create_capture(
             str(audio_path),
             language,
             resolved_stt,
-            initial_prompt=context.whisper_prompt() if context else None,
+            initial_prompt=vocabulary_service.whisper_prompt(
+                vocabulary_service.merge_with_context(
+                    vocabulary, context.vocabulary() if context else None
+                )
+            ),
         )
 
         row = DBCapture(
@@ -196,6 +202,7 @@ async def refine_capture(
     model_size: Optional[str],
     db: Session,
     context: DictationContext | None = None,
+    vocabulary: list[str] | None = None,
 ) -> Optional[CaptureResponse]:
     row = db.query(DBCapture).filter(DBCapture.id == capture_id).first()
     if not row:
@@ -206,6 +213,7 @@ async def refine_capture(
         flags,
         model_size=model_size,
         context=context,
+        vocabulary=vocabulary,
     )
 
     row.transcript_refined = refined
@@ -222,6 +230,7 @@ async def retranscribe_capture(
     language: Optional[str],
     db: Session,
     context: DictationContext | None = None,
+    vocabulary: list[str] | None = None,
 ) -> Optional[CaptureResponse]:
     row = db.query(DBCapture).filter(DBCapture.id == capture_id).first()
     if not row:
@@ -238,7 +247,11 @@ async def retranscribe_capture(
         str(resolved),
         language,
         resolved_stt,
-        initial_prompt=context.whisper_prompt() if context else None,
+        initial_prompt=vocabulary_service.whisper_prompt(
+            vocabulary_service.merge_with_context(
+                vocabulary, context.vocabulary() if context else None
+            )
+        ),
     )
 
     row.transcript_raw = transcript

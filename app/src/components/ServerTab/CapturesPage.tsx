@@ -22,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { Toggle } from '@/components/ui/toggle';
 import { useToast } from '@/components/ui/use-toast';
 import { useDictationReadiness } from '@/lib/hooks/useDictationReadiness';
@@ -136,11 +137,28 @@ export function CapturesPage() {
   const selfCorrection = settings?.self_correction ?? true;
   const preserveTechnical = settings?.preserve_technical ?? true;
   const useContext = settings?.use_context ?? true;
+  const vocabulary = settings?.vocabulary ?? [];
   const allowAutoPaste = settings?.allow_auto_paste ?? true;
   const defaultVoiceId = settings?.default_playback_voice_id ?? null;
   const hotkeyEnabled = settings?.hotkey_enabled ?? false;
   const pushToTalkKeys = settings?.chord_push_to_talk_keys ?? defaultChordKeys('push');
   const toggleToTalkKeys = settings?.chord_toggle_to_talk_keys ?? defaultChordKeys('toggle');
+
+  // Local draft: the field is free text, and committing on every keystroke
+  // would round-trip to the server mid-word. Commit on blur instead.
+  const [vocabularyDraft, setVocabularyDraft] = useState<string | null>(null);
+
+  const commitVocabulary = () => {
+    if (vocabularyDraft === null) return;
+    const terms = vocabularyDraft
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    setVocabularyDraft(null);
+    // The server normalises (dedupes, caps, rejects pasted junk), so this does
+    // not try to be clever — it just sends what was typed, one term per line.
+    update({ vocabulary: terms });
+  };
 
   const [chordEditor, setChordEditor] = useState<'push' | 'toggle' | null>(null);
   const [opening, setOpening] = useState(false);
@@ -465,6 +483,22 @@ export function CapturesPage() {
               checked={useContext}
               onCheckedChange={(v) => update({ use_context: v })}
               disabled={!autoRefine}
+            />
+          }
+        />
+
+        <SettingRow
+          title={t('settings.captures.refinement.vocabulary.title')}
+          description={t('settings.captures.refinement.vocabulary.description')}
+          htmlFor="vocabulary"
+          action={
+            <Textarea
+              id="vocabulary"
+              className="min-h-24 w-64 font-mono text-xs"
+              placeholder={t('settings.captures.refinement.vocabulary.placeholder')}
+              value={vocabularyDraft ?? vocabulary.join('\n')}
+              onChange={(e) => setVocabularyDraft(e.target.value)}
+              onBlur={commitVocabulary}
             />
           }
         />
