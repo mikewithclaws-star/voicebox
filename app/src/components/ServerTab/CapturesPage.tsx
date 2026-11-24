@@ -138,6 +138,7 @@ export function CapturesPage() {
   const preserveTechnical = settings?.preserve_technical ?? true;
   const useContext = settings?.use_context ?? true;
   const vocabulary = settings?.vocabulary ?? [];
+  const appProfiles = settings?.app_profiles ?? [];
   const allowAutoPaste = settings?.allow_auto_paste ?? true;
   const defaultVoiceId = settings?.default_playback_voice_id ?? null;
   const hotkeyEnabled = settings?.hotkey_enabled ?? false;
@@ -158,6 +159,33 @@ export function CapturesPage() {
     // The server normalises (dedupes, caps, rejects pasted junk), so this does
     // not try to be clever — it just sends what was typed, one term per line.
     update({ vocabulary: terms });
+  };
+
+  // Same draft-then-commit shape as the vocabulary field.
+  const [appProfilesDraft, setAppProfilesDraft] = useState<string | null>(null);
+
+  // One override per line: `bundle.id = how to write`. Chosen over a row editor
+  // because the whole setting is optional — the built-in profiles already work
+  // — and a text field is far less to learn for something most users never touch.
+  const commitAppProfiles = () => {
+    if (appProfilesDraft === null) return;
+    const parsed = appProfilesDraft
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const at = line.indexOf('=');
+        if (at < 1) return null;
+        const bundleId = line.slice(0, at).trim();
+        const instruction = line.slice(at + 1).trim();
+        if (!bundleId || !instruction) return null;
+        return { bundle_id: bundleId, label: bundleId, instruction };
+      })
+      .filter(Boolean);
+    setAppProfilesDraft(null);
+    // The server normalises and drops anything malformed, so lines that are not
+    // `id = instruction` simply vanish rather than erroring.
+    update({ app_profiles: parsed as typeof appProfiles });
   };
 
   const [chordEditor, setChordEditor] = useState<'push' | 'toggle' | null>(null);
@@ -499,6 +527,28 @@ export function CapturesPage() {
               value={vocabularyDraft ?? vocabulary.join('\n')}
               onChange={(e) => setVocabularyDraft(e.target.value)}
               onBlur={commitVocabulary}
+            />
+          }
+        />
+
+        <SettingRow
+          title={t('settings.captures.refinement.appProfiles.title')}
+          description={t('settings.captures.refinement.appProfiles.description')}
+          htmlFor="appProfiles"
+          action={
+            <Textarea
+              id="appProfiles"
+              className="min-h-24 w-64 font-mono text-xs"
+              placeholder={t('settings.captures.refinement.appProfiles.placeholder')}
+              value={
+                appProfilesDraft ??
+                appProfiles
+                  .map((p) => `${p.bundle_id} = ${p.instruction}`)
+                  .join('\n')
+              }
+              onChange={(e) => setAppProfilesDraft(e.target.value)}
+              onBlur={commitAppProfiles}
+              disabled={!useContext}
             />
           }
         />

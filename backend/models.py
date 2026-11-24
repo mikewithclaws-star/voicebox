@@ -260,6 +260,8 @@ class CaptureSettingsResponse(BaseModel):
     # Standing list of names and jargon the speaker uses, biasing both STT and
     # the refiner. Normalised server-side; see services/vocabulary.py.
     vocabulary: List[str] = Field(default_factory=list)
+    # Per-app tone overrides, keyed on bundle id. See services/app_profiles.py.
+    app_profiles: List[dict] = Field(default_factory=list)
     allow_auto_paste: bool = True
     default_playback_voice_id: Optional[str] = None
     hotkey_enabled: bool = False
@@ -286,6 +288,7 @@ class CaptureSettingsUpdate(BaseModel):
     preserve_technical: Optional[bool] = None
     use_context: Optional[bool] = None
     vocabulary: Optional[List[str]] = None
+    app_profiles: Optional[List[dict]] = None
     allow_auto_paste: Optional[bool] = None
     default_playback_voice_id: Optional[str] = None
     hotkey_enabled: Optional[bool] = None

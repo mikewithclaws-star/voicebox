@@ -70,6 +70,7 @@ async def create_capture(
     db: Session,
     context: DictationContext | None = None,
     vocabulary: list[str] | None = None,
+    app_profiles: list[dict] | None = None,
 ) -> CaptureResponse:
     """Persist raw audio, run STT, store the row."""
     if source not in VALID_SOURCES:
@@ -203,6 +204,7 @@ async def refine_capture(
     db: Session,
     context: DictationContext | None = None,
     vocabulary: list[str] | None = None,
+    app_profiles: list[dict] | None = None,
 ) -> Optional[CaptureResponse]:
     row = db.query(DBCapture).filter(DBCapture.id == capture_id).first()
     if not row:
@@ -214,6 +216,7 @@ async def refine_capture(
         model_size=model_size,
         context=context,
         vocabulary=vocabulary,
+        app_profiles=app_profiles,
     )
 
     row.transcript_refined = refined
@@ -231,6 +234,7 @@ async def retranscribe_capture(
     db: Session,
     context: DictationContext | None = None,
     vocabulary: list[str] | None = None,
+    app_profiles: list[dict] | None = None,
 ) -> Optional[CaptureResponse]:
     row = db.query(DBCapture).filter(DBCapture.id == capture_id).first()
     if not row:

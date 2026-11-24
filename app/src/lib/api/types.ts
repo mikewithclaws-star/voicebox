@@ -213,6 +213,8 @@ export interface CaptureSettings {
   use_context: boolean;
   /** Standing list of names and jargon that bias STT and refinement. */
   vocabulary: string[];
+  /** Per-app tone overrides, keyed on bundle id. */
+  app_profiles: { bundle_id: string; label: string; instruction: string }[];
   allow_auto_paste: boolean;
   default_playback_voice_id: string | null;
   /** Whether the global keyboard hotkey is armed. Off by default — turning

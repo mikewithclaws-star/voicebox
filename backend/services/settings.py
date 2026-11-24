@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from . import app_profiles as app_profiles_service
 from . import vocabulary as vocabulary_service
 
 from ..database import CaptureSettings as DBCaptureSettings
@@ -78,6 +79,14 @@ def update_capture_settings(db: Session, patch: dict[str, Any]) -> DBCaptureSett
     # Whisper and the LLM on every single dictation.
     if "vocabulary" in patch:
         patch = {**patch, "vocabulary": vocabulary_service.normalize(patch["vocabulary"])}
+    if "app_profiles" in patch:
+        patch = {
+            **patch,
+            "app_profiles": [
+                profile.to_dict()
+                for profile in app_profiles_service.normalize(patch["app_profiles"])
+            ],
+        }
     _apply_patch(row, patch)
     db.commit()
     db.refresh(row)

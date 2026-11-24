@@ -991,6 +991,11 @@
           "title": "Personal vocabulary",
           "description": "Names and terms you use that keep coming out wrong — one per line. They bias transcription and fix casing afterwards. Stays on this Mac.",
           "placeholder": "HireCockpit\nQwen3-TTS\nO'Brien"
+        },
+        "appProfiles": {
+          "title": "Per-app style",
+          "description": "How to write for a given app — one per line, as `bundle.id = instruction`. Slack, Mail, Xcode, Terminal and Notes already have sensible defaults; add a line to override one or cover another app. Affects tone only, never what was said.",
+          "placeholder": "com.tinyspeck.slackmacgap = Terse. No greetings."
         }
       },
       "playback": {

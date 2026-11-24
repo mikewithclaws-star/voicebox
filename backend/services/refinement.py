@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from ..backends import load_llm_model
 
 from .dictation_context import DictationContext
+from . import app_profiles as app_profiles_service
 from . import vocabulary as vocabulary_service
 
 from . import llm as llm_service
@@ -228,6 +229,7 @@ def build_refinement_prompt(
     flags: RefinementFlags,
     context: DictationContext | None = None,
     vocabulary: list[str] | None = None,
+    app_profiles: list[dict] | None = None,
 ) -> str:
     """Assemble the system prompt for a given flag combination.
 
@@ -253,6 +255,14 @@ def build_refinement_prompt(
     vocabulary_section = vocabulary_service.refinement_section(vocabulary)
     if vocabulary_section:
         sections.append(vocabulary_section)
+
+    # How to write for the destination app. Also trusted (built-in defaults or
+    # the user's own override), so it belongs with the instructions too.
+    if flags.use_context and context is not None:
+        profile = app_profiles_service.resolve(context.bundle_id, app_profiles)
+        destination = app_profiles_service.refinement_section(profile)
+        if destination:
+            sections.append(destination)
 
     # Context goes LAST, so every rule above is established before any untrusted
     # text appears.
@@ -333,6 +343,7 @@ async def refine_transcript(
     model_size: str | None = None,
     context: DictationContext | None = None,
     vocabulary: list[str] | None = None,
+    app_profiles: list[dict] | None = None,
 ) -> tuple[str, str]:
     """Run the transcript through the LLM with the built system prompt.
 
@@ -347,7 +358,9 @@ async def refine_transcript(
     # to reason about obvious STT garbage (see ``collapse_repetitive_artifacts``).
     cleaned_input = collapse_repetitive_artifacts(transcript)
 
-    system_prompt = build_refinement_prompt(flags, context, vocabulary)
+    system_prompt = build_refinement_prompt(
+        flags, context, vocabulary, app_profiles
+    )
     await load_llm_model(backend, resolved_size)
     text = await backend.generate(
         prompt=cleaned_input,

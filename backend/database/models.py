@@ -208,6 +208,9 @@ class CaptureSettings(Base):
     # Standing vocabulary. JSON like the chord lists above; empty by
     # default so an upgrade changes nothing until the user adds a term.
     vocabulary = Column(JSON, nullable=False, default=list)
+    # Per-app tone overrides. Empty by default: the built-in profiles in
+    # services/app_profiles.py apply until the user overrides one.
+    app_profiles = Column(JSON, nullable=False, default=list)
     allow_auto_paste = Column(Boolean, nullable=False, default=True)
     default_playback_voice_id = Column(String, nullable=True)
     # Default OFF — opting in is what triggers the macOS Input Monitoring TCC
