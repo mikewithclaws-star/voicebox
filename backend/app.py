@@ -155,6 +155,7 @@ def create_app() -> FastAPI:
     )
 
     _configure_cors(application)
+    _configure_access_control(application)
     application.add_middleware(ClientIdMiddleware)
     register_routers(application)
     application.mount("/mcp", mcp_app)
@@ -162,6 +163,43 @@ def create_app() -> FastAPI:
     _mount_frontend(application)
 
     return application
+
+
+def _configure_access_control(application: FastAPI) -> None:
+    """Require a shared token for non-loopback requests.
+
+    A default install binds 127.0.0.1 and never sees this: loopback is exempt,
+    because anything that can reach the socket can already read the token file
+    next to it. It matters for Remote Mode, which binds 0.0.0.0 — there the
+    whole API, capture endpoints included, would otherwise be open to anyone
+    who can route to the port.
+
+    Set VOICEBOX_DISABLE_ACCESS_TOKEN=1 to turn this off for a deployment that
+    is already behind its own authenticating proxy. That is opt-out on purpose:
+    the unconfigured remote case has to be the closed one.
+    """
+    from .services import access_token
+    from .services.access_middleware import AccessTokenMiddleware
+
+    if os.environ.get("VOICEBOX_DISABLE_ACCESS_TOKEN") == "1":
+        logger.warning(
+            "Access token disabled by VOICEBOX_DISABLE_ACCESS_TOKEN. "
+            "Non-local requests are UNAUTHENTICATED."
+        )
+        return
+
+    try:
+        token = access_token.load_or_create(config.get_data_dir())
+    except OSError as exc:
+        # Fail closed: no token means no remote access, not open remote access.
+        logger.error(
+            "Could not read or create the access token (%s). Non-local "
+            "requests will be refused.",
+            exc,
+        )
+        token = None
+
+    application.add_middleware(AccessTokenMiddleware, token=token)
 
 
 def _configure_cors(application: FastAPI) -> None:

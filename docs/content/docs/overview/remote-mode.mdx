@@ -50,7 +50,30 @@ In Remote Mode, the Voicebox desktop app (running on your local machine) communi
     ```
 
     <Callout type="warn">
-      This exposes the server to your network. Use a firewall or VPN for security.
+      This exposes the server to your network. Requests that do not come from
+      the server's own machine must carry an access token — without it they are
+      refused, so an exposed server is not an open one. A firewall or VPN is
+      still worth having, but it is no longer the only thing standing between
+      your microphone and the network.
+    </Callout>
+
+    <Callout type="info">
+      **The access token.** Voicebox writes one to `access-token` in its data
+      directory on first run (`~/Library/Application Support/sh.voicebox.app/`
+      on macOS, `%APPDATA%/sh.voicebox.app/` on Windows,
+      `~/.config/sh.voicebox.app/` on Linux). Send it on every remote request:
+
+      ```
+      Authorization: Bearer <token>
+      ```
+
+      Local requests are exempt, so a normal desktop install never needs it.
+      The token is a password for the entire API — treat it like one, and do
+      not paste it into a shared terminal or a transcript.
+
+      If your deployment already sits behind its own authenticating proxy, set
+      `VOICEBOX_DISABLE_ACCESS_TOKEN=1` to turn this off. It is opt-out rather
+      than opt-in on purpose: an unconfigured remote server should fail closed.
     </Callout>
   </Step>
 
